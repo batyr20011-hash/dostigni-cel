@@ -105,6 +105,17 @@ main.wide{max-width:760px}
 .chip.on{background:var(--accent);color:var(--accent-t);border-color:var(--accent)}
 .gact .minus{background:transparent;border:1px solid var(--err);color:var(--err)}
 .gact .stack{display:flex;gap:8px;width:100%}.gact .stack .small{flex:1}
+  /* --- Вход через сервисы --- */
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin:18px 0 12px}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.social{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.soc{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font-size:15px;font-weight:600;cursor:pointer;transition:border-color .15s,transform .1s;font-family:inherit}
+.soc:hover{border-color:var(--accent)}
+.soc:active{transform:scale(.97)}
+.soc:disabled{opacity:.6;cursor:default}
+.soc svg{flex:none}
+.ava{width:76px;height:76px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 12px;border:3px solid var(--card);box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.via{color:var(--muted);font-size:14px;margin-top:-6px;margin-bottom:8px}
 </style>
 </head><body>
 <!-- Страница входа / регистрации -->
@@ -126,6 +137,25 @@ main.wide{max-width:760px}
       <div class="pw"><input id="p2" type="password" autocomplete="new-password" maxlength="100"><button class="eye" type="button" data-for="p2" aria-label="Показать пароль"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg></button></div>
     </div>
     <button id="go" class="btn" type="button">Войти</button>
+        <div class="or"><span>или через</span></div>
+    <div class="social">
+      <button class="soc" type="button" data-prov="google">
+        <svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Google
+      </button>
+      <button class="soc" type="button" data-prov="yandex">
+        <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="12" fill="#FC3F1D"/><text x="12" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" font-family="Arial,sans-serif">Я</text></svg>
+        Яндекс
+      </button>
+      <button class="soc" type="button" data-prov="vk">
+        <svg viewBox="0 0 24 24" width="20" height="20"><rect width="24" height="24" rx="6" fill="#0077FF"/><text x="12" y="16" text-anchor="middle" font-size="10" font-weight="700" fill="#fff" font-family="Arial,sans-serif">VK</text></svg>
+        VK ID
+      </button>
+      <button class="soc" type="button" data-prov="telegram">
+        <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="12" fill="#29A9EB"/><path fill="#fff" d="M5.4 11.8l11.6-4.5c.5-.2 1 .1.8.9l-2 9.3c-.1.7-.5.8-1.1.5l-3-2.2-1.5 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5c.2-.2 0-.3-.4-.1l-6.9 4.3-3-.9c-.6-.2-.7-.6.3-.9z"/></svg>
+        Telegram
+      </button>
+    </div>
     <div id="msg" class="msg" role="alert"></div>
   </div>
 </section>
