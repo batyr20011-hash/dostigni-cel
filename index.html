@@ -298,6 +298,283 @@ main.wide{max-width:760px}
     var left=el('div','left');
     if(g.saved>=g.amount){left.className='left done';left.textContent='🎉 Цель достигнута! Мечта сбылась'}
     else{left.appendChild(document.createTextNode('Осталось накопить: '));left.appendChild(el('b',0,rub(g.amount-g.saved)))}
+<script>
+(function(){
+  /* ================== НАСТРОЙКИ ВХОДА ЧЕРЕЗ СЕРВИСЫ ==================
+     Впишите ключи своих приложений (как их получить — см. инструкцию).
+     Пустое значение = кнопка покажет «не настроено». */
+  var OAUTH={
+    google:'',    // Client ID, вида 1234-abc.apps.googleusercontent.com
+    yandex:'',    // ClientID приложения Яндекс ID
+    vk:0,         // ID приложения VK ID (число)
+    telegram:''   // bot_id — цифры токена бота ДО двоеточия (сам токен НЕ вставлять!)
+  };
+  /* =================================================================== */
+
+  var PNAME={google:'Google',yandex:'Яндекс',vk:'VK ID',telegram:'Telegram'};
+  var SDK={
+    google:'https://accounts.google.com/gsi/client',
+    vk:'https://unpkg.com/@vkid/sdk@<3.0.0/dist-sdk/umd/index.js',
+    telegram:'https://telegram.org/js/telegram-widget.js?22'
+  };
+  var REDIRECT=location.origin+location.pathname;
+  var IS_WEB=/^https?:$/.test(location.protocol);
+
+  var $=function(i){return document.getElementById(i)}, me=null, isReg=false;
+  /* Хранилище в браузере (localStorage): сайт работает без сервера */
+  function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function loadUsers(){try{return JSON.parse(lsGet('gs_users')||'{}')}catch(e){return {}}}
+  function saveUsers(u){try{localStorage.setItem('gs_users',JSON.stringify(u))}catch(e){throw new Error('Не хватает места в браузере. Выберите фото поменьше.')}}
+  function hex(buf){return Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')}
+  function rnd(){return hex(crypto.getRandomValues(new Uint8Array(16)))}
+  async function hashPw(pw,saltHex){
+    var salt=new Uint8Array(saltHex.match(/../g).map(function(h){return parseInt(h,16)}));
+    var key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:salt,iterations:100000,hash:'SHA-256'},key,256));
+  }
+  function setSession(k){try{localStorage.setItem('gs_session',k)}catch(e){}}
+  function pub(u){return {name:u.name,provider:u.provider||null,avatar:u.avatar||null}}
+
+  async function route(method,url,b){
+    var users=loadUsers(),key,u;
+    if(url==='/api/register'||url==='/api/login'){
+      var name=String(b.name||'').trim(),pw=String(b.password||'');key=name.toLowerCase();
+      if(name.length<3||name.length>32)throw new Error('Имя: от 3 до 32 символов');
+      if(pw.length<6)throw new Error('Пароль: от 6 символов');
+      if(url==='/api/register'){
+        if(name.indexOf(':')>=0)throw new Error('Имя не должно содержать двоеточие');
+        if(users[key])throw new Error('Такое имя уже занято');
+        var salt=rnd();
+        users[key]={name:name,salt:salt,hash:await hashPw(pw,salt),goals:[],nextId:1};
+        saveUsers(users);setSession(key);return pub(users[key]);
+      }
+      u=users[key];
+      if(!u||!u.hash||(await hashPw(pw,u.salt))!==u.hash)throw new Error('Неверное имя или пароль');
+      setSession(key);return pub(u);
+    }
+    if(url==='/api/social'){
+      var prov=String(b.provider||''),sid=String(b.id||'');
+      if(!PNAME[prov]||!sid)throw new Error('Не удалось получить данные профиля');
+      key=prov+':'+sid;
+      u=users[key]||(users[key]={goals:[],nextId:1,provider:prov});
+      u.name=String(b.name||'').trim().slice(0,40)||'Пользователь';
+      u.avatar=/^https:\/\//.test(String(b.avatar||''))?String(b.avatar):null;
+      saveUsers(users);setSession(key);return pub(u);
+    }
+    if(url==='/api/logout'){try{localStorage.removeItem('gs_session')}catch(e){}return {}}
+    key=lsGet('gs_session');u=users[key];
+    if(!u)throw new Error('Нужно войти');
+    if(url==='/api/me')return pub(u);
+    if(url==='/api/goals'&&method==='GET')return u.goals.slice();
+    if(url==='/api/goals'&&method==='POST'){
+      var text=String(b.text||'').trim().slice(0,120),amount=Math.floor(Number(b.amount));
+      if(!text)throw new Error('Напишите вашу цель');
+      if(!(amount>=1&&amount<=1e12))throw new Error('Укажите сумму, которая нужна');
+      var id=u.nextId++;u.goals.push({id:id,text:text,amount:amount,saved:0,photo:b.photo||null});
+      saveUsers(users);return {id:id};
+    }
+    if(url==='/api/goals/saved'){
+      var d=Math.trunc(Number(b.delta));
+      if(!isFinite(d)||Math.abs(d)>1e12)throw new Error('Некорректная сумма');
+      u.goals.forEach(function(g){if(g.id===Number(b.id))g.saved=Math.max(0,Math.min(1e12,g.saved+d))});saveUsers(users);return {};
+    }
+    if(url==='/api/goals'&&method==='DELETE'){
+      u.goals=u.goals.filter(function(g){return g.id!==Number(b.id)});saveUsers(users);return {};
+    }
+    throw new Error('Не найдено');
+  }
+  function api(method,url,body){return route(method,url,body||{})}
+
+  /* ---------- Вход через сервисы ---------- */
+  var loaded={};
+  function loadScript(src){
+    return loaded[src]||(loaded[src]=new Promise(function(ok,fail){
+      var s=document.createElement('script');s.src=src;s.async=true;s.onload=ok;
+      s.onerror=function(){delete loaded[src];fail(new Error('Не удалось загрузить скрипт входа. Проверьте интернет или блокировщик рекламы.'))};
+      document.head.appendChild(s);
+    }));
+  }
+  function getJSON(r){if(!r.ok)throw new Error('Сервис не ответил ('+r.status+')');return r.json()}
+
+  var PROVIDERS={
+    google:function(){
+      return loadScript(SDK.google).then(function(){return new Promise(function(ok,fail){
+        var tc=google.accounts.oauth2.initTokenClient({
+          client_id:OAUTH.google,scope:'openid email profile',
+          callback:function(r){
+            if(r.error)return fail(new Error('Google: '+(r.error_description||r.error)));
+            fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+r.access_token}})
+              .then(getJSON).then(function(p){ok({id:p.sub,name:p.name||p.email,avatar:p.picture})}).catch(fail);
+          },
+          error_callback:function(e){fail(new Error(e&&e.type==='popup_closed'?'Окно входа Google закрыто':'Google: не удалось открыть окно входа'))}
+        });
+        tc.requestAccessToken();
+      })});
+    },
+    yandex:function(){
+      var st=rnd();try{sessionStorage.setItem('oauth_state',st)}catch(e){}
+      location.href='https://oauth.yandex.ru/authorize?response_type=token'+
+        '&client_id='+encodeURIComponent(OAUTH.yandex)+
+        '&redirect_uri='+encodeURIComponent(REDIRECT)+'&state='+st;
+      return new Promise(function(){}); // страница уходит на Яндекс и вернётся сюда
+    },
+    vk:function(){
+      return loadScript(SDK.vk).then(function(){
+        var V=window.VKIDSDK;
+        V.Config.init({app:Number(OAUTH.vk),redirectUrl:REDIRECT,responseMode:V.ConfigResponseMode.Callback,source:V.ConfigSource.LOWCODE,scope:''});
+        return V.Auth.login();
+      }).then(function(d){return window.VKIDSDK.Auth.exchangeCode(d.code,d.device_id)})
+        .then(function(t){return window.VKIDSDK.Auth.userInfo(t.access_token)})
+        .then(function(r){var u=r.user||{};return {id:u.user_id,name:((u.first_name||'')+' '+(u.last_name||'')).trim(),avatar:u.avatar}});
+    },
+    telegram:function(){
+      return loadScript(SDK.telegram).then(function(){return new Promise(function(ok,fail){
+        window.Telegram.Login.auth({bot_id:OAUTH.telegram,request_access:'write'},function(u){
+          if(!u)return fail(new Error('Вход через Telegram отменён'));
+          ok({id:u.id,name:[u.first_name,u.last_name].filter(Boolean).join(' ')||u.username,avatar:u.photo_url});
+        });
+      })});
+    }
+  };
+
+  // Возврат со страницы Яндекса: в адресе будет #access_token=...
+  function handleRedirect(){
+    var h=location.hash.slice(1);
+    if(h.indexOf('access_token=')<0&&h.indexOf('error=')<0)return null;
+    var q=new URLSearchParams(h);history.replaceState(null,'',location.pathname+location.search);
+    var st=null;try{st=sessionStorage.getItem('oauth_state');sessionStorage.removeItem('oauth_state')}catch(e){}
+    if(q.get('error'))return Promise.reject(new Error('Яндекс: '+(q.get('error_description')||q.get('error'))));
+    if(!st||q.get('state')!==st)return Promise.reject(new Error('Ошибка проверки входа. Попробуйте ещё раз.'));
+    return fetch('https://login.yandex.ru/info?format=json&oauth_token='+encodeURIComponent(q.get('access_token')))
+      .then(getJSON).then(function(p){return {
+        id:p.id,name:p.real_name||p.display_name||p.login,
+        avatar:p.is_avatar_empty?null:'https://avatars.yandex.net/get-yapic/'+p.default_avatar_id+'/islands-200'}});
+  }
+  function socialEnter(prov,prof){
+    return api('POST','/api/social',{provider:prov,id:prof.id,name:prof.name,avatar:prof.avatar}).then(function(d){enter(d)});
+  }
+  function errText(e,p){
+    if(!e)return 'Не удалось войти через '+PNAME[p];
+    return e.message||e.error_description||e.error||('Не удалось войти через '+PNAME[p]);
+  }
+  function setBusy(on){$('go').disabled=on;document.querySelectorAll('.soc').forEach(function(b){b.disabled=on})}
+  document.querySelectorAll('.soc').forEach(function(b){
+    var p=b.getAttribute('data-prov');
+    b.onclick=function(){
+      setMsg('');
+      if(!OAUTH[p])return setMsg('Вход через '+PNAME[p]+' ещё не настроен: впишите ключ в OAUTH в коде сайта.');
+      if(!IS_WEB)return setMsg('Вход через сервисы работает, только когда сайт открыт по адресу http(s)://, а не как файл с компьютера.');
+      setBusy(true);
+      PROVIDERS[p]().then(function(prof){return socialEnter(p,prof)})
+        .catch(function(e){setMsg(errText(e,p))})
+        .then(function(){setBusy(false)});
+    };
+  });
+  // Заранее подгружаем скрипты, чтобы браузер не блокировал всплывающее окно
+  if(IS_WEB)Object.keys(SDK).forEach(function(p){if(OAUTH[p])loadScript(SDK[p]).catch(function(){})});
+
+  /* ---------- Остальной сайт ---------- */
+  document.querySelectorAll('.eye').forEach(function(b){
+    b.onclick=function(){var i=$(b.getAttribute('data-for')),on=i.type==='password';
+      i.type=on?'text':'password';b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Скрыть пароль':'Показать пароль')}});
+  function hidePw(){['p','p2'].forEach(function(id){$(id).type='password'});document.querySelectorAll('.eye').forEach(function(b){b.classList.remove('on');b.setAttribute('aria-label','Показать пароль')})}
+  var PAGES=['home','goal','my'],cur=null;
+  function pageFromHash(){var h=location.hash.slice(1);return PAGES.indexOf(h)>=0?h:'home'}
+  function setMsg(t){$('msg').textContent=t||''}
+  function setMode(reg){isReg=reg;$('tabLogin').classList.toggle('on',!reg);$('tabReg').classList.toggle('on',reg);
+    $('p2wrap').classList.toggle('hidden',!reg);$('go').textContent=reg?'Создать аккаунт':'Войти';setMsg('')}
+  $('tabLogin').onclick=function(){setMode(false)};$('tabReg').onclick=function(){setMode(true)};
+  function submit(){
+    var name=$('u').value.trim(),pw=$('p').value;setMsg('');
+    if(name.length<3)return setMsg('Имя должно быть не короче 3 символов');
+    if(pw.length<6)return setMsg('Пароль должен быть не короче 6 символов');
+    if(isReg&&pw!==$('p2').value)return setMsg('Пароли не совпадают');
+    setBusy(true);
+    api('POST',isReg?'/api/register':'/api/login',{name:name,password:pw})
+      .then(function(d){enter(d)}).catch(function(e){setMsg(e.message)})
+      .then(function(){setBusy(false)});
+  }
+  $('go').onclick=submit;
+  ['u','p','p2'].forEach(function(i){$(i).addEventListener('keydown',function(e){if(e.key==='Enter')submit()})});
+  function enter(d,start){me=d;setMsg('');hidePw();$('p').value='';$('p2').value='';$('auth').classList.add('hidden');$('app').classList.remove('hidden');show(start||'home')}
+  $('logout').onclick=function(){api('POST','/api/logout').then(function(){me=null;cur=null;history.replaceState(null,'',location.pathname+location.search);closeMenu();$('app').classList.add('hidden');$('auth').classList.remove('hidden');setMode(false)})};
+  function openMenu(){$('drawer').classList.add('open');$('shade').classList.add('open')}
+  function closeMenu(){$('drawer').classList.remove('open');$('shade').classList.remove('open')}
+  $('brand').onclick=function(){show('home')};
+  $('dbrand').onclick=function(){show('home');closeMenu()};
+  $('burger').onclick=openMenu;$('shade').onclick=closeMenu;
+  document.querySelectorAll('.menu-btn').forEach(function(b){b.onclick=function(){show(b.getAttribute('data-page'));closeMenu()}});
+  function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+  function rub(n){return Number(n).toLocaleString('ru-RU')+' ₽'}
+  function show(p){
+    cur=p;if(location.hash!=='#'+p)location.hash=p;
+    document.querySelectorAll('.menu-btn').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-page')===p)});
+    var m=$('main');m.textContent='';m.className='';
+    if(p==='home'){$('pageTitle').textContent='Главная';home(m);
+    }else if(p==='goal'){$('pageTitle').textContent='Создать цель';createGoal(m)}
+    else{$('pageTitle').textContent='Мои цели';myGoals(m)}
+  }
+  function field(label,node){var f=el('div','field');var l=el('label',0,label);f.appendChild(l);f.appendChild(node);return f}
+  function toJpeg(file){return new Promise(function(ok,fail){
+    var img=new Image(),u=URL.createObjectURL(file);
+    img.onload=function(){var k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');
+      c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',0.7))};
+    img.onerror=function(){fail(new Error('Не удалось открыть фото'))};img.src=u})}
+  function createGoal(m){
+    m.appendChild(el('h1',0,'Новая цель'));
+    var t=el('input');t.type='text';t.maxLength=120;t.placeholder='Например: купить BMW 540i xDrive';
+    var a=el('input');a.type='number';a.min=1;a.inputMode='numeric';a.placeholder='Например: 4000000';
+    var file=el('input');file.type='file';file.accept='image/*';file.className='hidden';
+    var pick=el('div','pick','Нажмите, чтобы прикрепить фото (по желанию)'),photo=null;
+    pick.onclick=function(){file.click()};
+    file.onchange=function(){var f=file.files[0];if(!f)return;
+      toJpeg(f).then(function(d){photo=d;pick.textContent='';var i=el('img');i.src=d;pick.appendChild(i)}).catch(function(e){setErr(e.message)})};
+    var err=el('div','msg'),btn=el('button','btn','Создать цель');btn.type='button';
+    function setErr(x){err.textContent=x||''}
+    btn.onclick=function(){setErr('');
+      if(!t.value.trim())return setErr('Напишите вашу цель');
+      if(!(Number(a.value)>=1))return setErr('Укажите, сколько денег нужно');
+      btn.disabled=true;
+      api('POST','/api/goals',{text:t.value,amount:Number(a.value),photo:photo})
+        .then(function(){show('my')}).catch(function(e){setErr(e.message);btn.disabled=false})};
+    m.appendChild(field('Ваша цель',t));m.appendChild(field('Сколько денег нужно, ₽',a));
+    m.appendChild(field('Фото',pick));m.appendChild(file);m.appendChild(btn);m.appendChild(err);
+  }
+  var QUOTES=['Маленький шаг сегодня лучше большого плана на завтра.','Дисциплина — это мост между мечтой и результатом.','Не жди идеального момента. Начни сейчас, и момент появится по пути.','Каждый отложенный рубль — кирпичик в фундаменте твоей мечты.','Сильные не те, кто не падает, а те, кто каждый раз встаёт и идёт дальше.','Цель без плана — просто желание. Составь план и сделай первый шаг.','Результат приходит к тем, кто продолжает, когда уже не хочется.','Сегодняшние усилия — это завтрашняя свобода.','Не сравнивай свой первый шаг с чужим сотым.','Мечта становится целью, когда у неё появляется сумма и срок.','Пока ты сомневаешься, кто-то уже начал. Начни и ты.','Постоянство побеждает талант, когда талант ленится.','Один день дисциплины ничего не меняет. Тысяча дней меняют всё.','Ты ближе к цели, чем был вчера. Не останавливайся.'];
+  var lastQ=-1;
+  function home(m){
+    var w=el('div','hello');
+    if(me.avatar){var av=el('img','ava');av.alt='';av.referrerPolicy='no-referrer';av.src=me.avatar;av.onerror=function(){av.remove()};w.appendChild(av)}
+    w.appendChild(el('h1',0,'Привет, '+me.name+'!'));
+    if(me.provider)w.appendChild(el('div','via','Вы вошли через '+(PNAME[me.provider]||me.provider)));
+    w.appendChild(el('p',0,'Нажмите кнопку меню слева вверху, чтобы перейти к разделам сайта.'));m.appendChild(w);
+    var q=el('div','quote'),nx=el('button','small ghost qnext','Другая цитата');nx.type='button';
+    function pick(){var i;do{i=Math.floor(Math.random()*QUOTES.length)}while(i===lastQ&&QUOTES.length>1);lastQ=i;q.textContent='«'+QUOTES[i]+'»'}
+    nx.onclick=pick;pick();m.appendChild(q);m.appendChild(nx);
+  }
+  function confirmDel(title,done){
+    var ov=el('div','modal'),bx=el('div','mbox');
+    bx.appendChild(el('h3',0,'Удалить цель?'));bx.appendChild(el('p',0,title));
+    var row=el('div','mrow'),no=el('button','small ghost','Отмена'),ye=el('button','small danger','Удалить');no.type=ye.type='button';
+    function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);document.removeEventListener('keydown',esc)}
+    function esc(e){if(e.key==='Escape')close()}
+    no.onclick=close;ye.onclick=function(){close();done()};ov.onclick=function(e){if(e.target===ov)close()};
+    document.addEventListener('keydown',esc);row.appendChild(no);row.appendChild(ye);bx.appendChild(row);ov.appendChild(bx);document.body.appendChild(ov);
+  }
+  function card(g,reload){
+    var c=el('div','gcard');
+    if(g.photo||g.hasPhoto){var im=el('img','ph');im.alt='';im.src=g.photo||('/api/photo/'+g.id);c.appendChild(im)}
+    var b=el('div','gbody');c.appendChild(b);
+    b.appendChild(el('h3','gtitle',g.text));
+    b.appendChild(el('div','gsum','Нужно: '+rub(g.amount)));
+    var pct=Math.min(100,g.saved/g.amount*100),track=el('div','track'),fill=el('div','fill');
+    track.appendChild(fill);track.appendChild(el('div','pct',(pct<10&&pct>0?pct.toFixed(1):Math.floor(pct))+'%'));b.appendChild(track);
+    setTimeout(function(){fill.style.width=pct+'%'},60);
+    var ends=el('div','ends');ends.appendChild(el('span',0,'0 ₽'));ends.appendChild(el('span',0,'Накоплено: '+rub(g.saved)));ends.appendChild(el('span',0,rub(g.amount)));b.appendChild(ends);
+    var left=el('div','left');
+    if(g.saved>=g.amount){left.className='left done';left.textContent='🎉 Цель достигнута! Мечта сбылась'}
+    else{left.appendChild(document.createTextNode('Осталось накопить: '));left.appendChild(el('b',0,rub(g.amount-g.saved)))}
     b.appendChild(left);
     var act=el('div','gact'),inp=el('input');inp.type='number';inp.min=1;inp.inputMode='numeric';inp.placeholder='Сумма, ₽';inp.style.width='100%';
     var st=el('div','stack'),plus=el('button','small','+ Добавить'),minus=el('button','small minus','− Убрать');plus.type=minus.type='button';
@@ -332,7 +609,12 @@ main.wide{max-width:760px}
     load();
   }
   window.addEventListener('hashchange',function(){if(!me)return;var p=pageFromHash();if(p!==cur)show(p)});
-  api('GET','/api/me').then(function(d){enter(d.name,pageFromHash())}).catch(function(){});
+
+  /* Старт: сначала проверяем возврат с Яндекса, иначе — сохранённую сессию */
+  var redir=handleRedirect();
+  if(redir){setBusy(true);redir.then(function(prof){return socialEnter('yandex',prof)})
+    .catch(function(e){setMsg(errText(e,'yandex'))}).then(function(){setBusy(false)})}
+  else api('GET','/api/me').then(function(d){enter(d,pageFromHash())}).catch(function(){});
 })();
 </script>
 </body></html>
