@@ -121,6 +121,22 @@ main h1{font-size:32px;margin:0 0 6px}
 .mrow{display:flex;gap:10px;margin-top:20px}.mrow .small{flex:1}
 @media (prefers-reduced-motion:reduce){.fill,.drawer,.shade{transition:none}}
 @media (max-width:380px){.hello h1{font-size:32px}.big{font-size:30px}}
+  /* история изменений */
+.hist{margin-top:6px}
+.htoggle{align-self:flex-start}
+.hlist{margin-top:6px}
+.hrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.hrow:last-child{border-bottom:0}
+.hinfo{display:flex;flex-direction:column;min-width:0}
+.hsum{font-family:var(--serif);font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+.hsum.p{color:var(--ok)}
+.hsum.m{color:var(--err)}
+.hdate{font-size:13px;color:var(--muted)}
+.hrow.off .hsum{text-decoration:line-through;opacity:.55}
+.hrow.off .hdate{opacity:.7}
+.hundo{margin-left:auto;padding:7px 12px;font-size:14px;flex:none}
+.hempty{color:var(--muted);font-size:14px;padding:8px 0}
+.herr{min-height:0;margin-top:0}
 </style>
 <script>try{var t=localStorage.getItem("gs_theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 </head><body>
@@ -260,10 +276,30 @@ main h1{font-size:32px;margin:0 0 6px}
       saveUsers(users);return {id:id};
     }
     if(url==='/api/goals/saved'){
-      var d=Math.trunc(Number(b.delta));
-      if(!isFinite(d)||Math.abs(d)>1e12)throw new Error('Некорректная сумма');
-      u.goals.forEach(function(g){if(g.id===Number(b.id))g.saved=Math.max(0,Math.min(1e12,g.saved+d))});saveUsers(users);return {};
+  var d=Math.trunc(Number(b.delta));
+  if(!isFinite(d)||Math.abs(d)>1e12)throw new Error('Некорректная сумма');
+  u.goals.forEach(function(g){
+    if(g.id!==Number(b.id))return;
+    var old=g.saved,nw=Math.max(0,Math.min(1e12,old+d)),applied=nw-old;
+    g.saved=nw;
+    if(applied!==0){ // записываем реально применённое изменение
+      g.history=g.history||[];
+      g.history.unshift({id:rnd().slice(0,8),delta:applied,t:Date.now(),undone:false});
+      g.history=g.history.slice(0,100); // храним последние 100 записей
     }
+  });
+  saveUsers(users);return {};
+}
+if(url==='/api/goals/undo'){ // отмена / возврат записи истории
+  var gg=u.goals.filter(function(x){return x.id===Number(b.id)})[0];
+  var hh=gg&&(gg.history||[]).filter(function(x){return x.id===b.hid})[0];
+  if(!hh)throw new Error('Запись не найдена');
+  var nsum=gg.saved+(hh.undone?hh.delta:-hh.delta);
+  if(nsum<0)throw new Error('Нельзя отменить: накопленная сумма станет меньше нуля');
+  if(nsum>1e12)throw new Error('Слишком большая сумма');
+  gg.saved=nsum;hh.undone=!hh.undone;
+  saveUsers(users);return {};
+}
     if(url==='/api/goals'&&method==='DELETE'){
       u.goals=u.goals.filter(function(g){return g.id!==Number(b.id)});saveUsers(users);return {};
     }
@@ -462,31 +498,76 @@ main h1{font-size:32px;margin:0 0 6px}
     no.onclick=close;ye.onclick=function(){close();done()};ov.onclick=function(e){if(e.target===ov)close()};
     document.addEventListener('keydown',esc);row.appendChild(no);row.appendChild(ye);bx.appendChild(row);ov.appendChild(bx);document.body.appendChild(ov);
   }
-  function card(g,reload){
-    var c=el('article','gcard');
-    if(g.photo||g.hasPhoto){var im=el('img','ph');im.alt='';im.src=g.photo||('/api/photo/'+g.id);c.appendChild(im)}
-    var b=el('div','gbody');c.appendChild(b);
-    b.appendChild(el('h3','gtitle',g.text));
-    var fg=el('div','fig');fg.appendChild(el('span','big',rub(g.saved)));fg.appendChild(el('span','of','из '+rub(g.amount)));b.appendChild(fg);
-    var pct=Math.min(100,g.saved/g.amount*100),track=el('div','track'),fill=el('div','fill');
-    track.appendChild(fill);[25,50,75].forEach(function(t){var i=el('i','tick');i.style.left=t+'%';track.appendChild(i)});b.appendChild(track);
-    setTimeout(function(){fill.style.width=pct+'%'},60);
-    var meta=el('div','meta');meta.appendChild(el('span',0,(pct<10&&pct>0?pct.toFixed(1):Math.floor(pct))+'% выполнено'));
-    if(g.saved>=g.amount){meta.appendChild(el('span','done','✓ Цель достигнута'))}
-    else{var l=el('span');l.appendChild(document.createTextNode('Осталось '));l.appendChild(el('b',0,rub(g.amount-g.saved)));meta.appendChild(l)}
-    b.appendChild(meta);
-    var act=el('div','gact'),inp=el('input');inp.type='number';inp.min=1;inp.inputMode='numeric';inp.placeholder='Сумма, ₽';inp.setAttribute('aria-label','Сумма');
-    var qs=el('div','quick');[1000,5000,10000,50000].forEach(function(v){var q=el('button','q','+'+v.toLocaleString('ru-RU'));q.type='button';q.onclick=function(){inp.value=v;inp.focus()};qs.appendChild(q)});
-    var st=el('div','stack'),plus=el('button','small','+ Добавить'),minus=el('button','small minus','− Убрать');plus.type=minus.type='button';
-    function change(sign){var v=Math.floor(Number(inp.value));if(!(v>=1))return;api('POST','/api/goals/saved',{id:g.id,delta:sign*v}).then(reload)}
-    plus.onclick=function(){change(1)};minus.onclick=function(){change(-1)};
-    inp.addEventListener('keydown',function(e){if(e.key==='Enter')change(1)});
-    st.appendChild(plus);st.appendChild(minus);act.appendChild(qs);act.appendChild(inp);act.appendChild(st);
-    var del=el('button','small ghost del','Удалить цель');del.type='button';
-    del.onclick=function(){confirmDel(g.text,function(){api('DELETE','/api/goals',{id:g.id}).then(reload)})};
-    act.appendChild(del);b.appendChild(act);
-    return c;
-  }
+  /* ввод суммы с пробелами: 10000000 → 10 000 000 */
+function digits(s){return String(s).replace(/\D/g,'').replace(/^0+/,'').slice(0,13)}
+function group(s){return s.replace(/\B(?=(\d{3})+(?!\d))/g,' ')}
+function num(s){return Number(digits(s))||0}
+function bindMoney(inp){
+  inp.addEventListener('input',function(){
+    var pos=inp.selectionStart||0,before=inp.value.slice(0,pos).replace(/\D/g,'').length;
+    var f=group(digits(inp.value)),i=0,n=0;
+    inp.value=f;
+    if(before>0){for(i=0;i<f.length;i++){if(/\d/.test(f[i]))n++;if(n>=before){i++;break}}}
+    try{inp.setSelectionRange(i,i)}catch(e){}
+  });
+}
+var histOpen={};
+function fmtDate(t){return new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'})}
+ function card(g,reload){
+  var c=el('article','gcard');
+  if(g.photo||g.hasPhoto){var im=el('img','ph');im.alt='';im.src=g.photo||('/api/photo/'+g.id);c.appendChild(im)}
+  var b=el('div','gbody');c.appendChild(b);
+  b.appendChild(el('h3','gtitle',g.text));
+  var fg=el('div','fig');fg.appendChild(el('span','big',rub(g.saved)));fg.appendChild(el('span','of','из '+rub(g.amount)));b.appendChild(fg);
+  var pct=Math.min(100,g.saved/g.amount*100),track=el('div','track'),fill=el('div','fill');
+  track.appendChild(fill);[25,50,75].forEach(function(t){var i=el('i','tick');i.style.left=t+'%';track.appendChild(i)});b.appendChild(track);
+  setTimeout(function(){fill.style.width=pct+'%'},60);
+  var meta=el('div','meta');meta.appendChild(el('span',0,(pct<10&&pct>0?pct.toFixed(1):Math.floor(pct))+'% выполнено'));
+  if(g.saved>=g.amount){meta.appendChild(el('span','done','✓ Цель достигнута'))}
+  else{var l=el('span');l.appendChild(document.createTextNode('Осталось '));l.appendChild(el('b',0,rub(g.amount-g.saved)));meta.appendChild(l)}
+  b.appendChild(meta);
+
+  var act=el('div','gact'),inp=el('input');
+  inp.type='text';inp.inputMode='numeric';inp.autocomplete='off';inp.placeholder='Сумма, ₽';inp.setAttribute('aria-label','Сумма');
+  bindMoney(inp);
+  var errEl=el('div','msg herr');errEl.setAttribute('role','alert');
+  var qs=el('div','quick');
+  [1000,5000,10000,50000].forEach(function(v){
+    var q=el('button','q','+'+v.toLocaleString('ru-RU'));q.type='button';
+    q.onclick=function(){inp.value=group(String(v));inp.focus()};qs.appendChild(q)});
+  var st=el('div','stack'),plus=el('button','small','+ Добавить'),minus=el('button','small minus','− Убрать');plus.type=minus.type='button';
+  function fail(e){errEl.textContent=e.message||'Ошибка'}
+  function change(sign){
+    errEl.textContent='';
+    var v=num(inp.value);if(!(v>=1))return;
+    api('POST','/api/goals/saved',{id:g.id,delta:sign*v}).then(reload).catch(fail)}
+  plus.onclick=function(){change(1)};minus.onclick=function(){change(-1)};
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter')change(1)});
+  st.appendChild(plus);st.appendChild(minus);act.appendChild(qs);act.appendChild(inp);act.appendChild(st);act.appendChild(errEl);
+
+  /* --- история изменений --- */
+  var hist=g.history||[],hw=el('div','hist'),
+      ht=el('button','small ghost htoggle','История изменений ('+hist.length+')'),
+      hl=el('div','hlist');
+  ht.type='button';
+  hl.className='hlist'+(histOpen[g.id]?'':' hidden');
+  ht.onclick=function(){histOpen[g.id]=!histOpen[g.id];hl.classList.toggle('hidden',!histOpen[g.id])};
+  if(!hist.length)hl.appendChild(el('div','hempty','Пока нет изменений. Добавьте или уберите сумму — она появится здесь.'));
+  hist.forEach(function(h){
+    var row=el('div','hrow'+(h.undone?' off':'')),info=el('div','hinfo');
+    info.appendChild(el('span','hsum '+(h.delta>0?'p':'m'),(h.delta>0?'+':'−')+rub(Math.abs(h.delta))));
+    info.appendChild(el('span','hdate',fmtDate(h.t)+(h.undone?' · отменено':'')));
+    var u=el('button','small ghost hundo',h.undone?'Вернуть':'Отменить');u.type='button';
+    u.onclick=function(){errEl.textContent='';api('POST','/api/goals/undo',{id:g.id,hid:h.id}).then(reload).catch(function(e){fail(e);histOpen[g.id]=true})};
+    row.appendChild(info);row.appendChild(u);hl.appendChild(row);
+  });
+  hw.appendChild(ht);hw.appendChild(hl);act.appendChild(hw);
+
+  var del=el('button','small ghost del','Удалить цель');del.type='button';
+  del.onclick=function(){confirmDel(g.text,function(){api('DELETE','/api/goals',{id:g.id}).then(reload)})};
+  act.appendChild(del);b.appendChild(act);
+  return c;
+}
   function myGoals(m){
     m.className='wide';
     var box=el('div'),idx=0;m.appendChild(box);
