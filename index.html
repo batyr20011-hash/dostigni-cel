@@ -91,10 +91,13 @@ main h1{font-size:32px;margin:0 0 6px}
 .pick:hover{border-color:var(--ink)}
 .pick img{width:100%;max-height:260px;object-fit:cover;display:block;border-radius:6px}
 /* карточка цели */
-.gcard{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:18px}
+.gcard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:18px}
+.gclose{position:absolute;top:10px;right:10px;z-index:2;width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:22px;line-height:1;cursor:pointer;box-shadow:0 1px 5px rgba(0,0,0,.22);transition:background .15s,color .15s,border-color .15s}
+.gclose:hover{background:var(--err);border-color:var(--err);color:#fff}
+.gclose:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .gcard .ph{width:100%;height:210px;object-fit:cover;display:block}
 .gbody{padding:22px 20px}
-.gtitle{font-size:26px;line-height:1.2;margin:0 0 16px;word-break:break-word}
+.gtitle{font-size:26px;line-height:1.2;margin:0 0 16px;padding-right:44px;word-break:break-word}
 .fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .big{font-family:var(--serif);font-size:36px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .of{color:var(--muted);font-size:16px}
@@ -124,6 +127,8 @@ main h1{font-size:32px;margin:0 0 6px}
 .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);padding:20px}
 .mbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;max-width:340px;width:100%;text-align:center}
 .mbox h3{margin:0 0 6px;font-size:22px}.mbox p{margin:0;color:var(--muted);word-break:break-word}
+.mbox p.mtext{color:var(--text);font-size:17px;font-weight:600;margin:0 0 10px}
+.mbox p.mnote{font-size:14px}
 .mrow{display:flex;gap:10px;margin-top:20px}.mrow .small{flex:1}
 @media (prefers-reduced-motion:reduce){.fill,.drawer,.shade{transition:none}}
 @media (max-width:380px){.hello h1{font-size:32px}.big{font-size:30px}}
@@ -530,7 +535,8 @@ if(url==='/api/goals/undo'){ // отмена / возврат записи ис�
   }
   function confirmDel(title,done){
     var ov=el('div','modal'),bx=el('div','mbox');
-    bx.appendChild(el('h3',0,'Удалить цель?'));bx.appendChild(el('p',0,title));
+    bx.appendChild(el('h3',0,'Удалить цель?'));bx.appendChild(el('p','mtext',title));
+    bx.appendChild(el('p','mnote','Цель и её история изменений будут удалены безвозвратно.'));
     var row=el('div','mrow'),no=el('button','small ghost','Отмена'),ye=el('button','small danger','Удалить');no.type=ye.type='button';
     function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);document.removeEventListener('keydown',esc)}
     function esc(e){if(e.key==='Escape')close()}
@@ -602,9 +608,11 @@ function fmtDate(t){return new Date(t).toLocaleString('ru-RU',{day:'2-digit',mon
   });
   hw.appendChild(ht);hw.appendChild(hl);act.appendChild(hw);
 
-  var del=el('button','small ghost del','Удалить цель');del.type='button';
-  del.onclick=function(){confirmDel(g.text,function(){api('DELETE','/api/goals',{id:g.id}).then(reload)})};
-  act.appendChild(del);b.appendChild(act);
+  b.appendChild(act);
+  var close=el('button','gclose','×');close.type='button';
+  close.setAttribute('aria-label','Удалить цель');close.title='Удалить цель';
+  close.onclick=function(){confirmDel(g.text,function(){api('DELETE','/api/goals',{id:g.id}).then(reload)})};
+  c.appendChild(close);
   return c;
 }
   function myGoals(m){
