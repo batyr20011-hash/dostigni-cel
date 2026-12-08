@@ -282,7 +282,7 @@ main h1{font-size:32px;margin:0 0 6px}
       var id=u.nextId++;u.goals.push({id:id,text:text,amount:amount,saved:0,photo:b.photo||null});
       saveUsers(users);return {id:id};
     }
-if(url==='/api/goals/saved'){
+    if(url==='/api/goals/saved'){
   var d=Math.trunc(Number(b.delta));
   if(!isFinite(d)||Math.abs(d)>1e12)throw new Error('Некорректная сумма');
   u.goals.forEach(function(g){
@@ -307,6 +307,12 @@ if(url==='/api/goals/undo'){ // отмена / возврат записи ис�
   gg.saved=nsum;hh.undone=!hh.undone;
   saveUsers(users);return {};
 }
+    if(url==='/api/goals'&&method==='DELETE'){
+      u.goals=u.goals.filter(function(g){return g.id!==Number(b.id)});saveUsers(users);return {};
+    }
+    throw new Error('Не найдено');
+  }
+  function api(method,url,body){return route(method,url,body||{})}
 
   /* ---------- Вход через сервисы ---------- */
   var loaded={};
@@ -531,7 +537,7 @@ if(url==='/api/goals/undo'){ // отмена / возврат записи ис�
     no.onclick=close;ye.onclick=function(){close();done()};ov.onclick=function(e){if(e.target===ov)close()};
     document.addEventListener('keydown',esc);row.appendChild(no);row.appendChild(ye);bx.appendChild(row);ov.appendChild(bx);document.body.appendChild(ov);
   }
-    /* ввод суммы с пробелами: 10000000 → 10 000 000 */
+  /* ввод суммы с пробелами: 10000000 → 10 000 000 */
 function digits(s){return String(s).replace(/\D/g,'').replace(/^0+/,'').slice(0,13)}
 function group(s){return s.replace(/\B(?=(\d{3})+(?!\d))/g,' ')}
 function num(s){return Number(digits(s))||0}
@@ -546,7 +552,7 @@ function bindMoney(inp){
 }
 var histOpen={};
 function fmtDate(t){return new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'})}
-function card(g,reload){
+ function card(g,reload){
   var c=el('article','gcard');
   if(g.photo||g.hasPhoto){var im=el('img','ph');im.alt='';im.src=g.photo||('/api/photo/'+g.id);c.appendChild(im)}
   var b=el('div','gbody');c.appendChild(b);
