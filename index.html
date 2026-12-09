@@ -152,7 +152,6 @@ main h1{font-size:32px;margin:0 0 6px}
 .authm .card{position:relative;margin:auto}
 .xbtn{position:absolute;top:10px;right:10px;width:40px;height:40px;border:0;background:transparent;color:var(--muted);font-size:30px;line-height:1;cursor:pointer;border-radius:8px}
 .xbtn:hover{color:var(--text)}
-.gnote{margin-top:22px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;color:var(--muted);font-size:15px;background:var(--card);max-width:46ch}
 </style>
 <script>try{var t=localStorage.getItem("gs_theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 </head><body>
@@ -518,7 +517,6 @@ if(url==='/api/goals/undo'){ // отмена / возврат записи ис�
     w.appendChild(el('h1',0,me?'Привет, '+me.name+'!':'Добро пожаловать!'));
     if(me&&me.provider)w.appendChild(el('div','via','Вы вошли через '+(PNAME[me.provider]||me.provider)));
     w.appendChild(el('p',0,'Нажмите кнопку меню слева вверху, чтобы перейти к разделам сайта.'));m.appendChild(w);
-    if(!me){var gn=el('div','gnote');gn.appendChild(el('span',0,'Можно пользоваться сайтом без аккаунта: цели сохраняются в этом браузере. Войти или создать аккаунт — по желанию.'));var gb=el('button','small ghost','Войти или создать аккаунт');gb.type='button';gb.onclick=function(){openAuth(false)};gn.appendChild(gb);m.appendChild(gn)}
     var box=el('div');m.appendChild(box);
     api('GET','/api/goals').then(function(list){
       if(!list.length){var e=el('div','empty');e.appendChild(el('p',0,'У вас пока нет целей. Назовите первую и укажите, сколько на неё нужно.'));
